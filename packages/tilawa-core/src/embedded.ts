@@ -5,6 +5,8 @@
  */
 import type { ErrorClass, V6GateConfig } from "./engine/index.js";
 import { MicrophoneError } from "./errors.js";
+import { useNativeFbank } from "./runtime/fbank.js";
+import type { NativeFbank } from "./runtime/fbank.js";
 import { ALL_CLASSES } from "./runtime/capabilities.js";
 import type { InferenceBackend, LoadedModel, ModelManifest, Tensor } from "./runtime/model.js";
 import { createV6Verifier } from "./runtime/v6-verifier.js";
@@ -53,6 +55,8 @@ export interface Host {
   backend?: string;
   store?: TelemetryStore;
   fetch?: (request: { url: string; method: string; headers: Record<string, string>; body: string | null }) => Maybe<{ status: number; body?: string }>;
+  /** Khatamin fork: the host computes fbank frames natively (see `NativeFbank`). Synchronous. */
+  fbank?: NativeFbank;
 }
 
 export interface EmbeddedOptions extends TilawaOptions {
@@ -65,6 +69,7 @@ export interface EmbeddedOptions extends TilawaOptions {
 }
 
 export async function create(options: EmbeddedOptions, host: Host): Promise<Tilawa> {
+  useNativeFbank(host.fbank ?? null);
   const tilawa = await createTilawaWith(platform(host), withHostTelemetry(options ?? {}, host));
   void tilawa.capabilities;
   return tilawa;

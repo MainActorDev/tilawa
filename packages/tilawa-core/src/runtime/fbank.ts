@@ -126,11 +126,26 @@ function fft(re: Float64Array, im: Float64Array) {
   }
 }
 
+/**
+ * A host's own implementation of `Fbank.push`'s maths (khatamin fork): every complete frame in `samples`, flat
+ * (80 values a frame), and how many leading samples it consumed. It must give the same frames as the code below
+ * (same 16 kHz features, default mel bank); the host proves that with its own parity test. Interpreters without a JIT
+ * spend about half their JS time here, which a native FFT takes to about nothing.
+ */
+export type NativeFbank = (samples: Float32Array) => { frames: Float32Array; used: number };
+let nativeFbank: NativeFbank | null = null;
+/** Routes every default-bank `Fbank` through `fn` (or back to the JS maths with `null`). */
+export function useNativeFbank(fn: NativeFbank | null) {
+  nativeFbank = fn;
+}
+
 export class Fbank {
+  private readonly native: boolean;
   private readonly bank: typeof melBank;
   /** The bank's weights end to end, and each filter's first and last-plus-one bin: one array read a weight. */
   private readonly flat: { starts: Int32Array; ends: Int32Array; weights: Float64Array };
   constructor(options: { highFrequency?: number } = {}) {
+    this.native = options.highFrequency === undefined;
     this.bank = options.highFrequency === undefined ? melBank : makeMelBank(options.highFrequency);
     const starts = Int32Array.from(this.bank, (b) => b.start);
     const ends = Int32Array.from(this.bank, (b) => b.start + b.weights.length);
@@ -151,6 +166,13 @@ export class Fbank {
     const buf = new Float32Array(this.pending.length + samples.length);
     buf.set(this.pending);
     buf.set(samples, this.pending.length);
+    if (this.native && nativeFbank) {
+      const { frames, used } = nativeFbank(buf);
+      const out: Float32Array[] = [];
+      for (let at = 0; at + MELS <= frames.length; at += MELS) out.push(frames.subarray(at, at + MELS));
+      this.pending = buf.slice(used);
+      return out;
+    }
     const { re, im } = this;
     const out: Float32Array[] = [];
     let off = 0;

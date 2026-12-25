@@ -80,6 +80,12 @@ public struct TilawaOptions: Sendable {
     public var modelDirectory: URL?
     /// Download progress of the model and the reference, from a background thread.
     public var onProgress: (@Sendable (LoadProgress) -> Void)?
+    /// The engine's audio features computed natively instead of in JavaScript, which JavaScriptCore runs without a JIT
+    /// on iOS. Given mono 16 kHz samples in [-1, 1], return every complete 80-dim log-mel frame in them, flat (80 floats
+    /// a frame), and how many leading samples you consumed; the engine keeps the rest for the next call. The frames must
+    /// equal the engine's own (`packages/tilawa-core/src/runtime/fbank.ts`: 25 ms Povey window, 10 ms shift, snip
+    /// edges). Called synchronously on the engine thread. Nil (the default): the engine computes them in JavaScript.
+    public var fbank: (@Sendable ([Float]) throws -> (frames: [Float], used: Int))?
 
     public init(tier: Tier = .auto, telemetry: Bool = true, onProgress: (@Sendable (LoadProgress) -> Void)? = nil) {
         self.tier = tier

@@ -194,6 +194,20 @@ final class Engine: @unchecked Sendable {
         host.setValue(release, forProperty: "release")
         host.setValue(fetch, forProperty: "fetch")
         host.setValue(store, forProperty: "store")
+        // Only when the app gives one: the engine checks for `host.fbank` and otherwise computes the features itself.
+        if let fbank = options.fbank {
+            let hostFbank: @convention(block) (JSValue) -> JSValue = { [weak self] samples in
+                let ctx = JSContext.current()!
+                do {
+                    guard let self else { throw TilawaError(name: "TilawaError", message: "fbank on a disposed engine") }
+                    return try self.fbank(fbank, samples: samples, in: ctx)
+                } catch {
+                    ctx.exception = JSValue(error: error, in: ctx)
+                    return JSValue(undefinedIn: ctx)
+                }
+            }
+            host.setValue(hostFbank, forProperty: "fbank")
+        }
         return host
     }
 
@@ -256,6 +270,30 @@ final class Engine: @unchecked Sendable {
             out.setValue(tensor, at: i)
             i += 1
         }
+        return out
+    }
+
+    /// The app's fbank on one Float32Array of samples: `{ frames: Float32Array, used }` for the engine.
+    private func fbank(_ fbank: ([Float]) throws -> (frames: [Float], used: Int), samples: JSValue, in ctx: JSContext) throws -> JSValue {
+        let g = ctx.jsGlobalContextRef
+        guard JSValueGetTypedArrayType(g, samples.jsValueRef, nil) == kJSTypedArrayTypeFloat32Array else {
+            throw TilawaError(name: "TypeError", message: "fbank takes a Float32Array")
+        }
+        let count = JSObjectGetTypedArrayLength(g, samples.jsValueRef, nil)
+        let input = [Float](unsafeUninitializedCapacity: count) { buffer, n in
+            if count > 0, let base = JSObjectGetTypedArrayBytesPtr(g, samples.jsValueRef, nil) {
+                let start = base + JSObjectGetTypedArrayByteOffset(g, samples.jsValueRef, nil)
+                buffer.baseAddress!.update(from: start.assumingMemoryBound(to: Float.self), count: count)
+            }
+            n = count
+        }
+        let (frames, used) = try fbank(input)
+        guard (0...count).contains(used), frames.count % 80 == 0 else {
+            throw TilawaError(name: "TilawaError", message: "fbank returned \(frames.count) values and used \(used) of \(count) samples")
+        }
+        let out = JSValue(newObjectIn: ctx)!
+        out.setValue(float32Array(frames), forProperty: "frames")
+        out.setValue(used, forProperty: "used")
         return out
     }
 }

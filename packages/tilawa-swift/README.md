@@ -139,6 +139,7 @@ A session's start is sent as it starts, so a session cut off mid-way still count
 | `cacheDirectory` | `Caches/tilawa` | Where the model and the reference are kept. iOS can clear it under storage pressure, and the SDK then downloads them again. |
 | `modelDirectory` | none | A local v6 model directory containing `manifest.json`, `model.onnx`, `verifier.onnx`, and `verifier-manifest.json` (plus optional `gate.json`), read in place. |
 | `onProgress` | none | Download progress for the model and the reference, called on a background thread. |
+| `fbank` | none | Your own native fbank (`[Float]` 16 kHz samples in, `(frames: [Float], used: Int)` out: every complete 80-dim log-mel frame, flat, and the samples consumed). The engine then skips its JavaScript fbank, about half its JavaScript time without a JIT. The frames must equal the engine's own (`packages/tilawa-core/src/runtime/fbank.ts`). Called synchronously on the engine thread. |
 
 ## How it works
 

@@ -68,6 +68,177 @@ var Tilawa = (() => {
   }
   var isAbortError = (e) => e instanceof Error && e.name === "AbortError";
 
+  // src/runtime/fbank.ts
+  var SAMPLE_RATE = 16e3;
+  var WIN = 400;
+  var HOP = 160;
+  var NFFT = 512;
+  var MELS = 80;
+  var EPS = 11920928955078125e-23;
+  var mel = (hz) => 1127 * Math.log(1 + hz / 700);
+  var povey = Float64Array.from({ length: WIN }, (_, i) => Math.pow(0.5 - 0.5 * Math.cos(2 * Math.PI * i / (WIN - 1)), 0.85));
+  var makeMelBank = (highFrequency) => {
+    const lo = mel(20);
+    const hi = mel(highFrequency);
+    const step = (hi - lo) / (MELS + 1);
+    return Array.from({ length: MELS }, (_, m) => {
+      const [l, c, r] = [lo + m * step, lo + (m + 1) * step, lo + (m + 2) * step];
+      const bins = [];
+      const weights = [];
+      for (let k = 0; k < NFFT / 2; k++) {
+        const f = mel(k * SAMPLE_RATE / NFFT);
+        const v = Math.min((f - l) / (c - l), (r - f) / (r - c));
+        if (v > 0) {
+          bins.push(k);
+          weights.push(v);
+        }
+      }
+      return { start: bins[0] ?? 0, weights: Float64Array.from(weights) };
+    });
+  };
+  var melBank = makeMelBank(SAMPLE_RATE / 2 - 400);
+  var cos = Float64Array.from({ length: NFFT / 2 }, (_, k) => Math.cos(-2 * Math.PI * k / NFFT));
+  var sin = Float64Array.from({ length: NFFT / 2 }, (_, k) => Math.sin(-2 * Math.PI * k / NFFT));
+  var reversed = Uint16Array.from({ length: NFFT }, (_, i) => {
+    let r = 0;
+    for (let b = 1, x = i; b < NFFT; b <<= 1, x >>= 1) r = r << 1 | x & 1;
+    return r;
+  });
+  function fft(re, im) {
+    for (let i = 0; i < NFFT; i++) {
+      const j = reversed[i];
+      if (i < j) {
+        const r = re[i];
+        re[i] = re[j];
+        re[j] = r;
+      }
+    }
+    for (let a = 0; a < NFFT; a += 2) {
+      const xr = re[a + 1];
+      re[a + 1] = re[a] - xr;
+      re[a] += xr;
+    }
+    {
+      const wr = cos[NFFT / 4];
+      const wi = sin[NFFT / 4];
+      for (let a = 0; a < NFFT; a += 4) {
+        const b = a + 2;
+        const xr = re[b];
+        re[b] = re[a] - xr;
+        re[a] += xr;
+        const c = a + 1, e = a + 3;
+        const yr = re[e] * wr;
+        const yi = re[e] * wi;
+        re[e] = re[c] - yr;
+        im[e] = -yi;
+        re[c] += yr;
+        im[c] = yi;
+      }
+    }
+    for (let len = 8; len < NFFT; len <<= 1) {
+      const half2 = len >> 1;
+      const stride = NFFT / len;
+      for (let a = 0; a < NFFT; a += len) {
+        const b = a + half2;
+        const xr = re[b];
+        const xi = im[b];
+        re[b] = re[a] - xr;
+        im[b] = im[a] - xi;
+        re[a] += xr;
+        im[a] += xi;
+      }
+      for (let k = 1; k < half2; k++) {
+        const wr = cos[k * stride];
+        const wi = sin[k * stride];
+        for (let a = k; a < NFFT; a += len) {
+          const b = a + half2;
+          const xr = re[b] * wr - im[b] * wi;
+          const xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr;
+          im[b] = im[a] - xi;
+          re[a] += xr;
+          im[a] += xi;
+        }
+      }
+    }
+    const half = NFFT >> 1;
+    re[0] += re[half];
+    im[0] += im[half];
+    for (let a = 1; a < half; a++) {
+      const b = a + half;
+      const wr = cos[a];
+      const wi = sin[a];
+      re[a] += re[b] * wr - im[b] * wi;
+      im[a] += re[b] * wi + im[b] * wr;
+    }
+  }
+  var nativeFbank = null;
+  function useNativeFbank(fn) {
+    nativeFbank = fn;
+  }
+  var Fbank = class {
+    native;
+    bank;
+    /** The bank's weights end to end, and each filter's first and last-plus-one bin: one array read a weight. */
+    flat;
+    constructor(options = {}) {
+      this.native = options.highFrequency === void 0;
+      this.bank = options.highFrequency === void 0 ? melBank : makeMelBank(options.highFrequency);
+      const starts = Int32Array.from(this.bank, (b) => b.start);
+      const ends = Int32Array.from(this.bank, (b) => b.start + b.weights.length);
+      const weights = new Float64Array(this.bank.reduce((n, b) => n + b.weights.length, 0));
+      let at = 0;
+      for (const b of this.bank) {
+        weights.set(b.weights, at);
+        at += b.weights.length;
+      }
+      this.flat = { starts, ends, weights };
+    }
+    pending = new Float32Array(0);
+    re = new Float64Array(NFFT);
+    im = new Float64Array(NFFT);
+    /** Accepts 16 kHz float samples in [-1, 1]; returns every newly complete frame. */
+    push(samples) {
+      const buf = new Float32Array(this.pending.length + samples.length);
+      buf.set(this.pending);
+      buf.set(samples, this.pending.length);
+      if (this.native && nativeFbank) {
+        const { frames, used } = nativeFbank(buf);
+        const out2 = [];
+        for (let at = 0; at + MELS <= frames.length; at += MELS) out2.push(frames.subarray(at, at + MELS));
+        this.pending = buf.slice(used);
+        return out2;
+      }
+      const { re, im } = this;
+      const out = [];
+      let off = 0;
+      for (; off + WIN <= buf.length; off += HOP) {
+        re.fill(0, WIN);
+        im.fill(0);
+        let mean = 0;
+        for (let i = 0; i < WIN; i++) mean += buf[off + i];
+        mean /= WIN;
+        let prev = buf[off] - mean;
+        for (let i = 0; i < WIN; i++) {
+          const x = buf[off + i] - mean;
+          re[i] = (x - 0.97 * prev) * povey[i];
+          prev = x;
+        }
+        fft(re, im);
+        const frame = new Float32Array(MELS);
+        const { starts, ends, weights } = this.flat;
+        for (let m = 0, w = 0; m < MELS; m++) {
+          let e = 0;
+          for (let k = starts[m], end = ends[m]; k < end; k++, w++) e += weights[w] * (re[k] * re[k] + im[k] * im[k]);
+          frame[m] = Math.log(Math.max(e, EPS));
+        }
+        out.push(frame);
+      }
+      this.pending = buf.slice(off);
+      return out;
+    }
+  };
+
   // src/runtime/capabilities.ts
   var MEMORIZATION_CLASSES = ["wrong_word", "omitted_word", "added_word", "skipped_passage"];
   var ALL_CLASSES = [
@@ -9337,164 +9508,6 @@ var Tilawa = (() => {
     }
   };
 
-  // src/runtime/fbank.ts
-  var SAMPLE_RATE = 16e3;
-  var WIN = 400;
-  var HOP = 160;
-  var NFFT = 512;
-  var MELS = 80;
-  var EPS = 11920928955078125e-23;
-  var mel = (hz) => 1127 * Math.log(1 + hz / 700);
-  var povey = Float64Array.from({ length: WIN }, (_, i) => Math.pow(0.5 - 0.5 * Math.cos(2 * Math.PI * i / (WIN - 1)), 0.85));
-  var makeMelBank = (highFrequency) => {
-    const lo = mel(20);
-    const hi = mel(highFrequency);
-    const step = (hi - lo) / (MELS + 1);
-    return Array.from({ length: MELS }, (_, m) => {
-      const [l, c, r] = [lo + m * step, lo + (m + 1) * step, lo + (m + 2) * step];
-      const bins = [];
-      const weights = [];
-      for (let k = 0; k < NFFT / 2; k++) {
-        const f = mel(k * SAMPLE_RATE / NFFT);
-        const v = Math.min((f - l) / (c - l), (r - f) / (r - c));
-        if (v > 0) {
-          bins.push(k);
-          weights.push(v);
-        }
-      }
-      return { start: bins[0] ?? 0, weights: Float64Array.from(weights) };
-    });
-  };
-  var melBank = makeMelBank(SAMPLE_RATE / 2 - 400);
-  var cos = Float64Array.from({ length: NFFT / 2 }, (_, k) => Math.cos(-2 * Math.PI * k / NFFT));
-  var sin = Float64Array.from({ length: NFFT / 2 }, (_, k) => Math.sin(-2 * Math.PI * k / NFFT));
-  var reversed = Uint16Array.from({ length: NFFT }, (_, i) => {
-    let r = 0;
-    for (let b = 1, x = i; b < NFFT; b <<= 1, x >>= 1) r = r << 1 | x & 1;
-    return r;
-  });
-  function fft(re, im) {
-    for (let i = 0; i < NFFT; i++) {
-      const j = reversed[i];
-      if (i < j) {
-        const r = re[i];
-        re[i] = re[j];
-        re[j] = r;
-      }
-    }
-    for (let a = 0; a < NFFT; a += 2) {
-      const xr = re[a + 1];
-      re[a + 1] = re[a] - xr;
-      re[a] += xr;
-    }
-    {
-      const wr = cos[NFFT / 4];
-      const wi = sin[NFFT / 4];
-      for (let a = 0; a < NFFT; a += 4) {
-        const b = a + 2;
-        const xr = re[b];
-        re[b] = re[a] - xr;
-        re[a] += xr;
-        const c = a + 1, e = a + 3;
-        const yr = re[e] * wr;
-        const yi = re[e] * wi;
-        re[e] = re[c] - yr;
-        im[e] = -yi;
-        re[c] += yr;
-        im[c] = yi;
-      }
-    }
-    for (let len = 8; len < NFFT; len <<= 1) {
-      const half2 = len >> 1;
-      const stride = NFFT / len;
-      for (let a = 0; a < NFFT; a += len) {
-        const b = a + half2;
-        const xr = re[b];
-        const xi = im[b];
-        re[b] = re[a] - xr;
-        im[b] = im[a] - xi;
-        re[a] += xr;
-        im[a] += xi;
-      }
-      for (let k = 1; k < half2; k++) {
-        const wr = cos[k * stride];
-        const wi = sin[k * stride];
-        for (let a = k; a < NFFT; a += len) {
-          const b = a + half2;
-          const xr = re[b] * wr - im[b] * wi;
-          const xi = re[b] * wi + im[b] * wr;
-          re[b] = re[a] - xr;
-          im[b] = im[a] - xi;
-          re[a] += xr;
-          im[a] += xi;
-        }
-      }
-    }
-    const half = NFFT >> 1;
-    re[0] += re[half];
-    im[0] += im[half];
-    for (let a = 1; a < half; a++) {
-      const b = a + half;
-      const wr = cos[a];
-      const wi = sin[a];
-      re[a] += re[b] * wr - im[b] * wi;
-      im[a] += re[b] * wi + im[b] * wr;
-    }
-  }
-  var Fbank = class {
-    bank;
-    /** The bank's weights end to end, and each filter's first and last-plus-one bin: one array read a weight. */
-    flat;
-    constructor(options = {}) {
-      this.bank = options.highFrequency === void 0 ? melBank : makeMelBank(options.highFrequency);
-      const starts = Int32Array.from(this.bank, (b) => b.start);
-      const ends = Int32Array.from(this.bank, (b) => b.start + b.weights.length);
-      const weights = new Float64Array(this.bank.reduce((n, b) => n + b.weights.length, 0));
-      let at = 0;
-      for (const b of this.bank) {
-        weights.set(b.weights, at);
-        at += b.weights.length;
-      }
-      this.flat = { starts, ends, weights };
-    }
-    pending = new Float32Array(0);
-    re = new Float64Array(NFFT);
-    im = new Float64Array(NFFT);
-    /** Accepts 16 kHz float samples in [-1, 1]; returns every newly complete frame. */
-    push(samples) {
-      const buf = new Float32Array(this.pending.length + samples.length);
-      buf.set(this.pending);
-      buf.set(samples, this.pending.length);
-      const { re, im } = this;
-      const out = [];
-      let off = 0;
-      for (; off + WIN <= buf.length; off += HOP) {
-        re.fill(0, WIN);
-        im.fill(0);
-        let mean = 0;
-        for (let i = 0; i < WIN; i++) mean += buf[off + i];
-        mean /= WIN;
-        let prev = buf[off] - mean;
-        for (let i = 0; i < WIN; i++) {
-          const x = buf[off + i] - mean;
-          re[i] = (x - 0.97 * prev) * povey[i];
-          prev = x;
-        }
-        fft(re, im);
-        const frame = new Float32Array(MELS);
-        const { starts, ends, weights } = this.flat;
-        for (let m = 0, w = 0; m < MELS; m++) {
-          let e = 0;
-          for (let k = starts[m], end = ends[m]; k < end; k++, w++) e += weights[w] * (re[k] * re[k] + im[k] * im[k]);
-          frame[m] = Math.log(Math.max(e, EPS));
-        }
-        out.push(frame);
-      }
-      this.pending = buf.slice(off);
-      return out;
-    }
-  };
-
   // src/runtime/v6-cmvn.ts
   var MEL_BINS = 80;
   var VERIFIER_FEAT_DIM = 82;
@@ -12763,6 +12776,7 @@ var Tilawa = (() => {
   var version = SDK_VERSION;
   globalThis.queueMicrotask ??= (f) => void Promise.resolve().then(f);
   async function create(options, host) {
+    useNativeFbank(host.fbank ?? null);
     const tilawa = await createTilawaWith(platform(host), withHostTelemetry(options ?? {}, host));
     void tilawa.capabilities;
     return tilawa;

@@ -69,7 +69,7 @@ Pushes run one at a time, in call order. Never call into the session from an aud
 
 | Kotlin | `@tilawa/core` |
 |---|---|
-| `suspend Tilawa.create(context, TilawaOptions(tier, assetBase, threads, providers, recordEvidence, telemetry, onProgress, extra, telemetryPlatform))` | `createTilawa(options)` |
+| `suspend Tilawa.create(context, TilawaOptions(tier, assetBase, threads, providers, recordEvidence, telemetry, onProgress, extra, telemetryPlatform, fbank))` | `createTilawa(options)` |
 | `tilawa.capabilities`, `tilawa.model` | same |
 | `suspend tilawa.startFreeRecitation(policy?)`, `startMemorization(Passage, policy?)` | same |
 | `suspend tilawa.dispose()` | same |
@@ -87,6 +87,8 @@ Pushes run one at a time, in call order. Never call into the session from an aud
 **Threads.** Each `Tilawa` runs its engine on one thread of its own with a 4 MB stack (QuickJS itself is limited to 1 MB of it). Every suspend function may be called from any thread. Collect `events` wherever you like: they are produced on the engine thread. `onProgress` is called on that thread too.
 
 **Files.** The model and the reference are cached in `noBackupFilesDir/tilawa` (not in backups), checked for size on each start, and verified by SHA-256 when downloaded. Storing a new model version deletes the old one.
+
+**Native fbank.** `TilawaOptions(fbank = Fbank { samples -> FbankFrames(frames, used) })` hands the engine's 80-dim log-mel features to your own native code, which QuickJS otherwise spends about half its time on. It is called on the engine thread with mono 16 kHz samples and returns every complete frame in them, flat (80 floats a frame), and how many leading samples it used. It must be stateless and give the engine's own frames, bit for bit; test that on your devices. Null (the default) keeps the engine's own.
 
 ## Reports
 

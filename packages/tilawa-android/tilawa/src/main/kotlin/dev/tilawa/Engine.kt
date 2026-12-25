@@ -67,6 +67,7 @@ internal class Engine(
     private val cacheDir: File,
     private val store: KeyValueStore?,
     private val onProgress: ((DownloadProgress) -> Unit)?,
+    private val fbank: Fbank? = null,
 ) {
     private val executor = Executors.newSingleThreadExecutor { Thread(null, it, "tilawa-engine", STACK_BYTES) }
     private val thread = executor.asCoroutineDispatcher()
@@ -152,6 +153,7 @@ internal class Engine(
         "loadModel" -> loadModel(JSONObject(arg!!))
         "run" -> run(JSONObject(arg!!), buffers!!)
         "release" -> models.remove(arg!!)?.close()
+        "fbank" -> fbank(buffers!![0])
         "loadText" -> ensure(JSONObject(arg!!)).readBytes()
         "storeGet" -> store?.get(arg!!)
         "storeSet" -> JSONArray(arg!!).let { store?.set(it.getString(0), it.getString(1)) }
@@ -227,6 +229,15 @@ internal class Engine(
         } finally {
             inputs.values.forEach { it.close() }
         }
+    }
+
+    /** The app's [Fbank] on the samples' floats: `[used, frames' bytes]`. The buffer is a view of JS memory: copied first. */
+    private fun fbank(samples: ByteBuffer): Array<Any> {
+        val floats = samples.order(ByteOrder.nativeOrder()).asFloatBuffer()
+        val result = (fbank ?: error("No fbank")).frames(FloatArray(floats.remaining()).also { floats.get(it) })
+        val bytes = ByteBuffer.allocate(result.frames.size * 4).order(ByteOrder.nativeOrder())
+        bytes.asFloatBuffer().put(result.frames)
+        return arrayOf(result.used.toString(), bytes.array())
     }
 
     /** The cached file for `file.key`, downloaded and verified when missing or the wrong size (ADR 0002, Files). */
@@ -354,8 +365,16 @@ internal class Engine(
                 return s;
               };
               const ops = {
-                async create({ options, app, platform = native.platform }) {
-                  tilawa = await Tilawa.create(options, { ...native, app, platform });
+                async create({ options, app, platform = native.platform, fbank }) {
+                  const h = { ...native, app, platform };
+                  // The app's own fbank (TilawaOptions.fbank): the samples cross as one buffer, the frames come back as bytes.
+                  if (fbank) h.fbank = (samples) => {
+                    if (samples.length === 0) return { frames: new Float32Array(0), used: 0 };
+                    const whole = samples.byteOffset === 0 && samples.byteLength === samples.buffer.byteLength;
+                    const out = host("fbank", undefined, [whole ? samples.buffer : samples.slice().buffer]);
+                    return { frames: new Float32Array(out[1]), used: +out[0] };
+                  };
+                  tilawa = await Tilawa.create(options, h);
                   return [JSON.stringify(tilawa.model), JSON.stringify(tilawa.capabilities)];
                 },
                 start({ passage, policy }) {

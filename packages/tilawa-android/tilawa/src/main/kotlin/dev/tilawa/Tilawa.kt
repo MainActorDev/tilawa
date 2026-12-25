@@ -29,7 +29,25 @@ data class TilawaOptions(
     val extra: Map<String, Any?> = emptyMap(),
     /** Telemetry's platform name. Default `android`; a wrapper names itself (the Flutter plugin sends `flutter-android`). */
     val telemetryPlatform: String? = null,
+    /**
+     * Your own native fbank (the engine's 80-dim log-mel features), in place of the engine's JavaScript one, which takes
+     * about half of the engine's time in QuickJS. Called on the engine thread with mono 16 kHz samples; returns every
+     * complete frame in them and how many leading samples it used (see [Fbank]). Null: the engine's own.
+     */
+    val fbank: Fbank? = null,
 )
+
+/**
+ * A native implementation of the engine's fbank: for `samples` (mono, 16 kHz, in [-1, 1]), every complete frame, flat (80
+ * floats a frame), and how many leading samples it consumed (the engine keeps the rest for the next call). Stateless,
+ * synchronous, and it must give the same frames as the engine's own (default mel bank).
+ */
+fun interface Fbank {
+    fun frames(samples: FloatArray): FbankFrames
+}
+
+/** [Fbank]'s result: `frames.size / 80` frames, flat, and the samples they used. */
+class FbankFrames(val frames: FloatArray, val used: Int)
 
 data class DownloadProgress(val key: String, val loaded: Long, val total: Long)
 
@@ -158,13 +176,15 @@ class Tilawa private constructor(
         }
 
         internal suspend fun create(bundle: ByteArray, cacheDir: File, app: String, store: KeyValueStore?, options: TilawaOptions, context: Context? = null): Tilawa {
-            val engine = Engine(cacheDir, store, options.onProgress)
+            val engine = Engine(cacheDir, store, options.onProgress, options.fbank)
             try {
                 engine.boot(bundle)
                 val o = JSONObject(options.extra).put("tier", if (options.tier == "auto") "lite" else options.tier).put("recordEvidence", options.recordEvidence)
                     .putOpt("assetBase", options.assetBase).putOpt("threads", options.threads).putOpt("providers", options.providers?.let(::JSONArray))
                 if (!options.telemetry) o.put("telemetry", false)
-                val (model, capabilities) = engine.call("create", JSONObject().put("options", o).put("app", app).putOpt("platform", options.telemetryPlatform))
+                val arg = JSONObject().put("options", o).put("app", app).putOpt("platform", options.telemetryPlatform)
+                if (options.fbank != null) arg.put("fbank", true)
+                val (model, capabilities) = engine.call("create", arg)
                 val m = JSONObject(model)
                 val info = ModelInfo(m.getString("id"), m.str("version"), m.str("sha256"), m.str("tier"), m.getString("backend"))
                 val caps = TilawaEvent.parse(capabilities) as? TilawaEvent.Capabilities

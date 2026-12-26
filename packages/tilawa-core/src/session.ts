@@ -18,13 +18,14 @@ import type {
   Session as ResearchSession,
   Refinements,
   SessionPolicy,
+  WordTimeSpan,
 } from "./runtime/session.js";
 import { DEFAULTS } from "./defaults.js";
 import { SessionEndedError } from "./errors.js";
 import { uuid } from "./util.js";
 import { SDK_VERSION } from "./version.js";
 
-export type { MemorizationPassage, MemorizationRange, Refinements, SessionPolicy };
+export type { MemorizationPassage, MemorizationRange, Refinements, SessionPolicy, WordTimeSpan };
 
 /** Schema v1 `capabilities`, plus the optional fields V1 adds. */
 export interface CapabilityEvent extends ResearchCapabilityEvent {
@@ -104,6 +105,13 @@ export interface TilawaSession {
   mistakes(): CheckerEvent[];
   /** The evidence so far when the engine records it (`recordEvidence`); otherwise empty. */
   evidence(): PhonemeEvidence[];
+  /**
+   * Khatamin fork (S13): after `end()` has settled, the take's word spans (one chunked CTC alignment over the
+   * posteriors the session kept, along the reading order it tracked; a re-reading after a backward move is a new
+   * `occurrence`), in reading order. Read-only; until it is called nothing extra is computed. Throws
+   * `SessionEndedError` before the session has ended or after `dispose()`.
+   */
+  alignTake(): WordTimeSpan[];
 }
 
 /** Alias of `TilawaSession`. */
@@ -381,6 +389,10 @@ function wrap(
     },
     mistakes: () => inner?.mistakes() ?? [],
     evidence: () => inner?.evidence() ?? [],
+    alignTake() {
+      if (state !== "ended" || !inner) throw ended(state === "disposed" ? "alignTake() after dispose()" : "alignTake() before end() has settled");
+      return inner.alignTake?.() ?? [];
+    },
   };
   internals.set(session, {
     setVad: (on) => void (vad = on),

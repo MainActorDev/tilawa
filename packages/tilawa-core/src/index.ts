@@ -20,6 +20,7 @@ export type {
   SessionPolicy,
   SessionState,
   TilawaSession,
+  WordTimeSpan,
 } from "./session.js";
 export type { Microphone, MicrophoneOptions, LoadProgress, Tilawa, TilawaModelInfo, TilawaOptions } from "./tilawa.js";
 export type { TelemetryEvent, TelemetryOptions, TelemetryPayload, TelemetryStore } from "./telemetry.js";

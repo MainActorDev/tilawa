@@ -64,6 +64,18 @@ export interface EngineOptions {
   requireVerifier?: boolean;
 }
 
+/**
+ * Khatamin fork (S13): one aligned word of a take, from `Session.alignTake()`. Audio time in ms from the session's
+ * first sample. `occurrence` counts readings of the same word in the tracked reading order: 0 for the first, 1 for a
+ * re-reading after the tracker moved back, and so on.
+ */
+export interface WordTimeSpan {
+  word: WordRef;
+  startMs: number;
+  endMs: number;
+  occurrence: number;
+}
+
 export interface Session {
   readonly mode: "memorization" | "free";
   /** The declared passage's first and last words; null in free recitation. */
@@ -82,6 +94,11 @@ export interface Session {
   mistakes(): CheckerEvent[];
   /** The evidence so far, when the engine records it; otherwise empty. */
   evidence(): PhonemeEvidence[];
+  /**
+   * Khatamin fork (S13): word spans of the whole take, by one chunked CTC alignment over the posteriors the session
+   * keeps, along the reading order it tracked. Read-only: computes nothing until called and changes no state.
+   */
+  alignTake?(): WordTimeSpan[];
 }
 
 export interface Engine {

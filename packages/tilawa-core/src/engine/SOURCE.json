@@ -36,7 +36,7 @@
     "src/engine/v6-word-align.ts": "016bf70dfa4075575a371d49f4cf7c6b17cef7c1dbc8d2c8ef94cbe66f455b51",
     "src/runtime/audio.ts": "4cbcea08b4c25ae5f498519e684923e6351f119b792214ed35abbec54cc59b1a",
     "src/runtime/capabilities.ts": "13e67b6b3f884524641754a8c98c02f4970785bed6584f43f43064c8c6acf7ae",
-    "src/runtime/fbank.ts": "aa963c7d077515cc63f158c70c693a9b930a1cb62cfd51f2d191411aca692d1c",
+    "src/runtime/fbank.ts": "c57257c024eed7ac1cf192487abe5d67f63f6acb9209d00b9ac5309dcf287a3d",
     "src/runtime/index.ts": "2fd97a31502aeee9f3b99cd736a971a1f6ce4b118e593869249658501b627a09",
     "src/runtime/latency.ts": "2960f15233721aaf98be3afbef74606646177009a4c621accb8da97c7d5b98de",
     "src/runtime/model.ts": "e89f27ced949a74556b389334d84a13074545ca4521d9940e3b11c073755a61b",
@@ -45,10 +45,10 @@
     "src/runtime/ort.ts": "61a58640852e1f4078a357688f48a4e5abe7007afaf847f49479f2fff6848800",
     "src/runtime/react-native.ts": "7924e4ef6ce6b22b084a2c2e9f359c1087c9ad8ed87c3aefa464630dcfee88fb",
     "src/runtime/registry.ts": "9589488d229e132cbefc030d07729052ab5036a52957535689e00cccbc3f275e",
-    "src/runtime/session.ts": "6f4354ae419ec971ce18f85fa78cc1541cd7eb143149f6aac16f28695c22da39",
+    "src/runtime/session.ts": "e360ab81e41691640c4dab2d69e00dcfbecc136cda8195aec09e2773872e3220",
     "src/runtime/v6-cmvn.ts": "f08fcd13f324dad581c44bda06bf4a316f6e126343d0272d7f4f49b76ed53d38",
     "src/runtime/v6-listener.ts": "09931827bb1513deb764c9ae17f52209a3a73aac608552bf2c9edb39307b1ca5",
-    "src/runtime/v6-session.ts": "1e9b8f9d361039afdced3f3004ab33bc024ab8b2a8aec0320e0494f0b273c8cd",
+    "src/runtime/v6-session.ts": "c1b47939dd37a4edf710092d1c4400989dd7f8c08e42ccdca16fde830d97d926",
     "src/runtime/v6-verifier.ts": "8afd530172565d8a091af3fc0dc3e1e7b2806cb9c44a45a8e3b9e6bcf607563c",
     "src/runtime/wav.ts": "6ed9ba467f10563ca4bacb371aa4dea05a632964dd126dc7934bbb9c818fab5a",
     "src/runtime/web.ts": "e1f66a46bdf3a6dbaf3a49670d9e42988b8feec86f1fff6aa50f8d64113720a7",
@@ -60,5 +60,13 @@
     "test/fixtures/tiny-v6/verifier-manifest.json": "14f9fbc37c1a01628a7aea4716b359ce71961d1fe0c5095bf134dfdd6b352400",
     "test/fixtures/tiny-v6/verifier.onnx": "484533117af8850d5e9fb0e666cd720f2c5717dd604c85b74bb4fc010beb4c7c",
     "test/fixtures/tlog-clean-00010-630.wav": "57f61acbd4813596f1b59da5df0b7fcc338d0b2fe229e912a220383c1873d38d"
+  },
+  "khatamin_patched": {
+    "note": "Edited in the khatamin fork on purpose; digests re-pinned so any further unplanned edit still fails the vendored-files test.",
+    "files": {
+      "src/runtime/fbank.ts": "S12 native fbank",
+      "src/runtime/session.ts": "S13 alignTake",
+      "src/runtime/v6-session.ts": "S13 alignTake"
+    }
   }
 }

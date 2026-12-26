@@ -138,6 +138,23 @@ public struct WordSpan: Codable, Sendable, Hashable {
     public var end: WordRef
 }
 
+/// Khatamin fork (S13): one aligned word of a take, from `TilawaSession.alignTake()`. Times are audio ms from the
+/// session's first sample; `occurrence` is 0 for the first reading of `word`, 1 for a re-reading after the reader went
+/// back, and so on.
+public struct WordTimeSpan: Codable, Sendable, Hashable {
+    public var word: WordRef
+    public var startMs: Int
+    public var endMs: Int
+    public var occurrence: Int
+
+    public init(word: WordRef, startMs: Int, endMs: Int, occurrence: Int) {
+        self.word = word
+        self.startMs = startMs
+        self.endMs = endMs
+        self.occurrence = occurrence
+    }
+}
+
 public struct PositionCandidate: Codable, Sendable, Equatable {
     /// The most recently recited word.
     public var word: WordRef

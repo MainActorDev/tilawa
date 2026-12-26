@@ -110,6 +110,16 @@ public final class TilawaSession: @unchecked Sendable {
         }
     }
 
+    /// Khatamin fork (S13): after `end()` has returned, the take's word spans in reading order: one chunked CTC alignment
+    /// over what the session kept, along the reading order it tracked (a re-reading after a backward move is a new
+    /// `occurrence`). Nothing extra runs until this is called. Call it before `dispose()`; throws `TilawaError`
+    /// (`SessionEndedError`) before the end or after dispose.
+    public func alignTake() async throws -> [WordTimeSpan] {
+        try await engine.perform({ [js] _ in js.invokeMethod("alignTake", withArguments: [])! }) {
+            try JSONDecoder().decode([WordTimeSpan].self, from: Data($0.json.utf8))
+        }
+    }
+
     /// The phoneme evidence so far, as JSON, with `TilawaOptions.recordEvidence`.
     public func evidenceJSON() async throws -> String {
         try await engine.perform({ [js] _ in js.invokeMethod("evidence", withArguments: [])! }, \.json)

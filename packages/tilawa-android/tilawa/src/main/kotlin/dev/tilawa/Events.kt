@@ -8,6 +8,25 @@ import org.json.JSONObject
 data class WordRef(val surah: Int, val ayah: Int, val word: Int)
 
 /**
+ * Khatamin fork (S13): one aligned word of a take, from [TilawaSession.alignTake]. Times are audio ms from the session's
+ * first sample; [occurrence] is 0 for the first reading of [word], 1 for a re-reading after the reader went back, …
+ */
+data class WordTimeSpan(val word: WordRef, val startMs: Long, val endMs: Long, val occurrence: Int) {
+    internal companion object {
+        /** The engine's `alignTake()` result, a JSON array. */
+        fun parseList(json: String): List<WordTimeSpan> {
+            val a = JSONArray(json)
+            return List(a.length()) { i ->
+                a.getJSONObject(i).run {
+                    val w = getJSONObject("word")
+                    WordTimeSpan(WordRef(w.getInt("surah"), w.getInt("ayah"), w.getInt("word")), getLong("startMs"), getLong("endMs"), getInt("occurrence"))
+                }
+            }
+        }
+    }
+}
+
+/**
  * An engine event, schema v1 (docs/api.md, Events). [json] is the event exactly as the engine serialised it, with every
  * field, including ones this SDK version doesn't type: forward it as is (a Flutter event channel) or read new fields from
  * it. Event types this version doesn't know arrive as [Other].

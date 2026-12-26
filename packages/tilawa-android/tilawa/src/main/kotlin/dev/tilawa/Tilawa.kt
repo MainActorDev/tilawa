@@ -250,6 +250,15 @@ class TilawaSession internal constructor(
         engine.call("mistakes", JSONObject().put("session", id)).map(TilawaEvent::parse).filterIsInstance<TilawaEvent.Checker>()
 
     /**
+     * Khatamin fork (S13): after [end] has returned, the take's word spans in reading order: one chunked CTC alignment
+     * over what the session kept, along the reading order it tracked (a re-reading after a backward move is a new
+     * [WordTimeSpan.occurrence]). Nothing extra runs until this is called. Call it before [dispose]; throws
+     * [TilawaException] (`SessionEndedError`) before the end or after dispose.
+     */
+    suspend fun alignTake(): List<WordTimeSpan> =
+        WordTimeSpan.parseList(engine.call("alignTake", JSONObject().put("session", id)).single())
+
+    /**
      * Starts keeping this session's recent audio in memory, for reports (docs/reporting.md): the last 45 s, until
      * [TilawaRecorder.dispose] or 10 minutes after the session ends. Call it right after starting the session. Nothing
      * leaves the device unless you pass a report to [Tilawa.sendReport]. A report needs [consent] with `send = true`, here

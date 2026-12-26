@@ -402,6 +402,7 @@ internal class Engine(
                 },
                 end: ({ session: id }) => session(id).end().then(lines),
                 mistakes: ({ session: id }) => lines(session(id).mistakes()),
+                alignTake: ({ session: id }) => [JSON.stringify(session(id).alignTake())],
                 record({ session: id, options }) {
                   const key = String(++recorderSeq);
                   recorders.set(key, Tilawa.createRecorder(session(id), options));

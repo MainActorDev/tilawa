@@ -41,7 +41,7 @@ import type {
   WordRef,
 } from "../engine/index.js";
 import type { LoadedModel } from "./model.js";
-import type { Session, SessionPolicy } from "./session.js";
+import type { Session, SessionPolicy, WordTimeSpan } from "./session.js";
 import type { RunningCmvnBuffer } from "./v6-cmvn.js";
 import { createV6StreamListener } from "./v6-listener.js";
 import type { V6StreamChunk, V6StreamManifest } from "./v6-listener.js";
@@ -1999,5 +1999,34 @@ export function createV6Session(opts: CreateV6SessionOptions): Session {
     },
     mistakes: () => finalMistakes,
     evidence: () => (opts.recordEvidence ? recorded : []),
+    alignTake: () => alignV6Take(pf, rawTimeline, index, tokenToId, { minWi: pMinWi, maxWi: effectiveMaxWi(), shift10ms }),
   };
+}
+
+/**
+ * Khatamin fork (S13): the take's word spans after `end()`. The engine's own chunked refine
+ * (`refineV6TimelineFromPosteriorFrames`: chunks of at most 25 tracked words, split at every backward move, each
+ * aligned by `alignWordsCtc40ms` inside its own frame window, the first chunk with `backfillPrefixWordsCtc` and every
+ * chunk with `fillSpokenGapsCtc`) over the full tracked timeline, not only the live tail. A word tracked again after a
+ * backward move becomes a new `occurrence`. Chunks the aligner can't place give no spans (the caller falls back to its
+ * position times). Pure: reads `pf` and `rawTimeline`, writes nothing.
+ */
+export function alignV6Take(
+  pf: PosteriorFrames | null,
+  rawTimeline: readonly V6TimelineNode[],
+  index: ReferenceIndex,
+  tokenToId: ReadonlyMap<string, number>,
+  opts: { minWi?: number; maxWi?: number; shift10ms?: number } = {},
+): WordTimeSpan[] {
+  if (!rawTimeline.length || !pf || pf.endFrame <= pf.startFrame) return [];
+  const nodes = refineV6TimelineFromPosteriorFrames(pf, rawTimeline, index, tokenToId, { ...opts, fillGaps: true });
+  const seen = new Map<number, number>();
+  const out: WordTimeSpan[] = [];
+  for (const n of nodes) {
+    const occurrence = seen.get(n.wi) ?? 0;
+    seen.set(n.wi, occurrence + 1);
+    if (!n.aligned) continue;
+    out.push({ word: { surah: n.ref.surah, ayah: n.ref.ayah, word: n.ref.word }, startMs: n.start10 * 10, endMs: n.end10 * 10, occurrence });
+  }
+  return out;
 }

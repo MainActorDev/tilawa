@@ -11320,8 +11320,22 @@ var Tilawa = (() => {
         return emit([...te, ...ce]);
       },
       mistakes: () => finalMistakes,
-      evidence: () => opts.recordEvidence ? recorded : []
+      evidence: () => opts.recordEvidence ? recorded : [],
+      alignTake: () => alignV6Take(pf, rawTimeline, index, tokenToId, { minWi: pMinWi, maxWi: effectiveMaxWi(), shift10ms })
     };
+  }
+  function alignV6Take(pf, rawTimeline, index, tokenToId, opts = {}) {
+    if (!rawTimeline.length || !pf || pf.endFrame <= pf.startFrame) return [];
+    const nodes = refineV6TimelineFromPosteriorFrames(pf, rawTimeline, index, tokenToId, { ...opts, fillGaps: true });
+    const seen = /* @__PURE__ */ new Map();
+    const out = [];
+    for (const n of nodes) {
+      const occurrence = seen.get(n.wi) ?? 0;
+      seen.set(n.wi, occurrence + 1);
+      if (!n.aligned) continue;
+      out.push({ word: { surah: n.ref.surah, ayah: n.ref.ayah, word: n.ref.word }, startMs: n.start10 * 10, endMs: n.end10 * 10, occurrence });
+    }
+    return out;
   }
 
   // src/runtime/session.ts
@@ -11660,7 +11674,11 @@ var Tilawa = (() => {
         return () => void (on = false);
       },
       mistakes: () => inner?.mistakes() ?? [],
-      evidence: () => inner?.evidence() ?? []
+      evidence: () => inner?.evidence() ?? [],
+      alignTake() {
+        if (state !== "ended" || !inner) throw ended(state === "disposed" ? "alignTake() after dispose()" : "alignTake() before end() has settled");
+        return inner.alignTake?.() ?? [];
+      }
     };
     internals.set(session, {
       setVad: (on) => void (vad = on),
